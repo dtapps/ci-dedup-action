@@ -41,7 +41,7 @@ runs:
   steps:
     - name: 检查之前运行成功的记录
       id: check
-      uses: actions/github-script@v7
+      uses: actions/github-script@v9
       env:
         WORKFLOW_FILE: ${{ inputs.workflow_file }}
         JOB_NAME: ${{ inputs.job_name }}
