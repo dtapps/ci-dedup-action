@@ -1,5 +1,9 @@
 name: CI Deduplication
 description: 跳过同一提交和矩阵配置下已经成功执行过的 CI 任务。
+author: dtapps
+branding:
+  icon: zap
+  color: blue
 
 inputs:
   token:
