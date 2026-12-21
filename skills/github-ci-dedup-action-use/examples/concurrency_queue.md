@@ -17,6 +17,7 @@ concurrency:
   # 不能用 github.sha，PR 事件下它是临时合并提交，两边取值不同。
   group: ci-${{ github.event.pull_request.head.sha || github.sha }}
   # 必须为 false：让后者排队，而不是取消前者。
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -39,8 +40,6 @@ jobs:
           workflow_file: push.yml
           # 与下方 build Job 的名称一致（事件名会被自动归一化）
           job_name: 构建 (Linux, X64, ${{ github.event_name }})
-          os: Linux
-          arch: X64
 
   # 构建 Job：命中历史成功记录时整体跳过，无需给每个步骤加 if。
   build:
@@ -66,7 +65,8 @@ jobs:
 ## 关键点
 
 - `group` 必须是 `github.event.pull_request.head.sha || github.sha`，否则两种事件进不了同一组。
-- `cancel-in-progress` 必须为 `false`；若设为 `true`，前者被取消，没有成功记录可查。
-- `job_name` 要与被检查的 `build` Job 名称一致，且包含 `os` / `arch` 的值；事件名（末尾 `(push)` 或括号内 `, push`）由 Action 自动归一化。
+- `queue: max` 让同组最多 100 个 run 排队、按 FIFO 依次执行；默认 `queue: single` 只保留 1 个 pending，新 run 会取消旧的。
+- `cancel-in-progress` 必须为 `false`；若设为 `true`，前者被取消，没有成功记录可查，且 `queue: max` 不能与 `cancel-in-progress: true` 同用。
+- `job_name` 要与被检查的 `build` Job 名称一致；事件名（末尾 `(push)` 或括号内 `, push`）由 Action 自动归一化。`os` / `arch` 本例省略，直接按 `job_name` 匹配。
 - `ci_dedup_check` Job 用 `outputs` 把 `skip` / `matched_run_id` 传给 `build` Job；Job 级 `if` 用 `needs.*.outputs`，不要用 `steps.*`（Job 级不支持）。
 - Job 级 `if` 不支持 `matrix`，矩阵 Job 无法按项整体跳过；那种场景见 `matrix.md`。

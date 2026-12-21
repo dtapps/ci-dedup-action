@@ -36,6 +36,7 @@ on:
 concurrency:
   group: ci-${{ github.event.pull_request.head.sha || github.sha }}
   # 必须为 false：让后者排队，而不是取消前者（取消后就没有成功记录可查）。
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -58,8 +59,6 @@ jobs:
           workflow_file: push.yml
           # 与下方 build Job 的名称一致（事件名会被自动归一化）
           job_name: 构建 (Linux, X64, ${{ github.event_name }})
-          os: Linux
-          arch: X64
 
   # 构建 Job：命中历史成功记录时整体跳过，无需给每个步骤加 if。
   build:
@@ -78,8 +77,9 @@ jobs:
 要点：
 
 - `group` 必须用 `github.event.pull_request.head.sha || github.sha`：PR 事件的 `github.sha` 是临时合并提交，两边取值不同；PR 头提交才是两种事件共享的值。
-- `cancel-in-progress` 必须为 `false`，让后一个 run 排队等待；若为 `true`，前一个会被取消，去重就失去依据。
-- `job_name` 要与被检查的 Job（这里是 `build`）的名称一致，且包含 `os` / `arch` 的值；事件名不用手动去掉，Action 会自动归一化。
+- `queue: max` 让同组最多 100 个 run 排队（默认 `queue: single` 只留 1 个 pending、新的会取消旧的），保证每个触发的 run 都按 FIFO 走完去重流程。
+- `cancel-in-progress` 必须为 `false`，让后一个 run 排队等待；若为 `true`，前一个会被取消，去重就失去依据。注意 `queue: max` 不能与 `cancel-in-progress: true` 同用。
+- `job_name` 要与被检查的 Job（这里是 `build`）的名称一致，事件名不用手动去掉，Action 会自动归一化。
 - Job 级 `if` 可用 `needs`，但**不能**用 `steps` 和 `matrix`。因此矩阵 Job 无法按矩阵项逐个在 Job 级跳过；矩阵场景请看下方「矩阵 Job 怎么办」。
 
 ### 矩阵 Job 怎么办
@@ -91,14 +91,14 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 
 ## 参数说明
 
-| 参数            | 类型   | 必填 | 默认值                | 说明                                                                          |
-|-----------------|--------|------|-----------------------|-------------------------------------------------------------------------------|
-| `token`         | string | 否   | `${{ github.token }}` | 具有 `actions: read` 权限的 Token；权限被收紧时可传入 PAT                     |
-| `workflow_file` | string | 是   | —                     | 工作流文件名，例如 `push.yml`                                                 |
-| `job_name`      | string | 是   | —                     | 展开后的矩阵 Job 名；必须包含 `os` 与 `arch` 的字面量，事件名会被归一化后比较 |
-| `os`            | string | 是   | —                     | 操作系统，例如 `Linux` / `Windows` / `macOS`，需出现在 `job_name` 中          |
-| `arch`          | string | 是   | —                     | CPU 架构，例如 `X64` / `ARM64`，需出现在 `job_name` 中                        |
-| `branch`        | string | 否   | 自动推断              | 分支名；默认取 PR 头分支或当前 `github.ref`，通常无需传入                     |
+| 参数            | 类型   | 必填 | 默认值                | 说明                                                                     |
+|-----------------|--------|------|-----------------------|--------------------------------------------------------------------------|
+| `token`         | string | 否   | `${{ github.token }}` | 具有 `actions: read` 权限的 Token；权限被收紧时可传入 PAT                |
+| `workflow_file` | string | 是   | —                     | 工作流文件名，例如 `push.yml`                                            |
+| `job_name`      | string | 是   | —                     | 展开后的矩阵 Job 名；事件名会被归一化后比较                              |
+| `os`            | string | 否   | —                     | 可选校验：传入时要求 `job_name` 含该字面量，不传则直接用 `job_name` 匹配 |
+| `arch`          | string | 否   | —                     | 可选校验：传入时要求 `job_name` 含该字面量，不传则直接用 `job_name` 匹配 |
+| `branch`        | string | 否   | 自动推断              | 分支名；默认取 PR 头分支或当前 `github.ref`，通常无需传入                |
 
 ## 输出
 
@@ -123,7 +123,7 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 推荐在 workflow 层用 `concurrency` 排队解决：
 
 - `group` 用统一的 PR 头提交，确保两种事件进入同一组。
-- `cancel-in-progress: false` 让后一个 run 排队等待，等前一个跑完再开始；此时 Action 才能查到成功记录并跳过重复构建。
+- `queue: max` 让同组最多 100 个 run 依次排队；`cancel-in-progress: false` 让后一个 run 等待前一个跑完再开始，此时 Action 才能查到成功记录并跳过重复构建。
 - 若设为 `true`，前一个会被取消，没有成功记录可查，去重失效。
 
 其它方案：
@@ -135,7 +135,7 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 
 - 要求历史 run **整体**成功；若同一次运行里其它 Job 失败，即使目标 Job 已成功也不会命中。这是刻意保守的策略。
 - Job 只取每个名称的最新一次尝试；若最新一次失败而更早一次成功，不会命中。
-- `job_name` 必须包含 `os` 与 `arch` 的字面量（大小写不敏感），否则 Action 直接失败，防止不同矩阵项误判。
+- `job_name` 是必填且应唯一；`os` / `arch` 为可选校验，仅在传入时才要求 `job_name` 含对应字面量。
 - tag push 场景下分支推断可能不匹配（`github.ref` 形如 `refs/tags/xxx`），建议显式传入 `branch`。
 
 ## 常见问题
@@ -144,9 +144,9 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 
 检查是否缺少 `concurrency`、是否设成了 `cancel-in-progress: true`，或 Job 名归一化后是否与 `job_name` 一致。Action 日志会打印仓库、工作流、分支、提交、事件、系统与任务，逐项核对即可。
 
-### Q: 提示「job_name 必须同时包含系统和架构」？
+### Q: 提示「job_name 必须包含传入的系统和架构」？
 
-传入的 `job_name` 里没有出现 `os` / `arch` 的值。把它们写进 Job 名，例如 `构建 (ubuntu-latest, X64, push)`。
+你传了 `os` / `arch`，但 `job_name` 里没有对应字面量。要么把值写进 Job 名（例如 `构建 (ubuntu-latest, X64, push)`），要么不传 `os` / `arch`（它们本就是可选的）。
 
 ### Q: 提示 API 查询失败？
 

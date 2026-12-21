@@ -14,6 +14,7 @@ on:
 
 concurrency:
   group: ci-${{ github.event.pull_request.head.sha || github.sha }}
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -42,10 +43,8 @@ jobs:
         uses: dtapps/ci-dedup-action@main
         with:
           workflow_file: push.yml
-          # job_name 必须与该 Job 的展开名一致，且含 os / arch 字面量
+          # job_name 必须与该 Job 的展开名一致
           job_name: 构建 (${{ matrix.os }}, ${{ matrix.arch }}, ${{ github.event_name }})
-          os: ${{ matrix.os }}
-          arch: ${{ matrix.arch }}
 
       - name: 检出代码
         uses: actions/checkout@v7
@@ -57,9 +56,9 @@ jobs:
 
 ## Job 名要求
 
-- `job_name` 必须与 Job 的 `name:` 完全一致（展开后），且包含 `os` 与 `arch` 的值（大小写不敏感），否则 Action 直接失败。
+- `job_name` 必须与 Job 的 `name:` 完全一致（展开后）；矩阵项靠展开名里的不同值区分，无需再传 `os` / `arch`。
 - 事件名可以是末尾的 `(push)`，也可以是括号内的 `, push`（如上例的 `, ${{ github.event_name }}`）。Action 会移除事件名后比较，因此 push 下的 `构建 (ubuntu-latest, X64, push)` 与 PR 下的 `构建 (ubuntu-latest, X64, pull_request)` 视为同一 Job。
-- Job 名可以是中文，只要含 `os` / `arch` 字面量即可。
+- Job 名可以是中文，只要每个矩阵项展开后唯一即可。
 
 ## 为什么不能按矩阵项在 Job 级跳过
 
@@ -67,6 +66,6 @@ Job 级 `if` 的可用上下文不含 `matrix`，无法针对某个矩阵实例�
 
 ## 排障
 
-- 提示「job_name 必须同时包含系统和架构」：检查 `os` / `arch` 的传入值是否真的出现在展开后的 `job_name` 中，注意大小写不敏感但必须字面出现。
-- 同提交的不同矩阵项互相干扰：检查 `job_name` 是否包含了 `os` 和 `arch`，Action 正是靠这两个值区分矩阵项的。
+- 提示「job_name 必须包含传入的系统和架构」：只有传了 `os` / `arch` 才会校验；矩阵场景直接省略这两个参数即可。
+- 同提交的不同矩阵项互相干扰：检查每个矩阵项的 `job_name` 展开后是否唯一，Action 靠完整 Job 名区分矩阵项。
 - 某些矩阵项没跳过：该 Job 的历史 run 必须整体成功，且目标 Job 最近一次尝试成功；若同批其它 Job 失败，即使目标 Job 成功也不会命中。

@@ -20,12 +20,12 @@ inputs:
     required: true
 
   os:
-    description: 操作系统，例如 Linux、Windows、macOS。
-    required: true
+    description: 操作系统，例如 Linux、Windows、macOS。可选；传入时校验 job_name 是否包含该值。
+    required: false
 
   arch:
-    description: CPU 架构，例如 X64 或 ARM64。
-    required: true
+    description: CPU 架构，例如 X64 或 ARM64。可选；传入时校验 job_name 是否包含该值。
+    required: false
 
   branch:
     description: 分支名。默认为当前头分支。
@@ -92,13 +92,16 @@ runs:
 
           const normalizedName = normalizeJobName(jobName);
 
-          // 防止 Matrix Job 名称没有包含系统和架构，导致不同任务误判。
+          // os / arch 为可选校验：传入时确认 job_name 含该字面量，防止不同矩阵项误判；
+          // 不传则跳过，直接用完整 job_name 匹配（job_name 本身已唯一标识 Job）。
+          const osCheck = os ? os.toLowerCase() : '';
+          const archCheck = arch ? arch.toLowerCase() : '';
           if (
-            !normalizedName.includes(os.toLowerCase()) ||
-            !normalizedName.includes(arch.toLowerCase())
+            (osCheck && !normalizedName.includes(osCheck)) ||
+            (archCheck && !normalizedName.includes(archCheck))
           ) {
             core.setFailed(
-              `job_name 必须同时包含系统和架构：${os}/${arch}`
+              `job_name 必须包含传入的系统和架构：${os || '(未传)'}/${arch || '(未传)'}`
             );
             return;
           }
@@ -108,8 +111,8 @@ runs:
           core.info(`分支：${branch}`);
           core.info(`提交：${headSha}`);
           core.info(`事件：${context.eventName}`);
-          core.info(`系统：${os}`);
-          core.info(`架构：${arch}`);
+          core.info(`系统：${os || '(未传)'}`);
+          core.info(`架构：${arch || '(未传)'}`);
           core.info(`任务：${jobName}`);
 
           try {

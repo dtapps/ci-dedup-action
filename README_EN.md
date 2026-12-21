@@ -38,6 +38,7 @@ concurrency:
   group: ci-${{ github.event.pull_request.head.sha || github.sha }}
   # Must be false: queue the later run instead of cancelling the earlier one
   # (cancelling leaves no successful record to look up).
+  queue: max
   cancel-in-progress: false
 
 permissions:
@@ -60,8 +61,6 @@ jobs:
           workflow_file: push.yml
           # Same as the build job name below (event name is normalized away)
           job_name: build (Linux, X64, ${{ github.event_name }})
-          os: Linux
-          arch: X64
 
   # Build job: skipped as a whole on a match; no `if` on individual steps.
   build:
@@ -80,8 +79,9 @@ jobs:
 Notes:
 
 - The `group` must be `github.event.pull_request.head.sha || github.sha`: `github.sha` is the temporary merge commit on PR events, so the two events would produce different keys. The PR head commit is the value they share.
-- `cancel-in-progress` must be `false` so the later run queues up. If set to `true`, the earlier run is cancelled and there is no success record to match against.
-- `job_name` must match the name of the job being checked (`build` here) and contain the `os` / `arch` values. Do not strip the event name manually; the action normalizes it.
+- `queue: max` allows up to 100 queued runs in the group (the default `queue: single` keeps only one pending run and cancels older ones), so every triggered run goes through the dedup flow in FIFO order.
+- `cancel-in-progress` must be `false` so the later run queues up. If set to `true`, the earlier run is cancelled and there is no success record to match against. Note `queue: max` cannot be combined with `cancel-in-progress: true`.
+- `job_name` must match the name of the job being checked (`build` here). Do not strip the event name manually; the action normalizes it.
 - Job-level `if` supports `needs` but **not** `steps` or `matrix`. A matrix job cannot be gated per matrix entry at the job level; see "Matrix jobs" below.
 
 ### Matrix jobs
@@ -97,9 +97,9 @@ Job-level `if` has no `matrix` context, and `needs.<ci_dedup_check>.outputs` can
 |-----------------|--------|----------|-----------------------|----------------------------------------------------------------------------------------------------|
 | `token`         | string | No       | `${{ github.token }}` | Token with `actions: read` permission; pass a PAT if permissions are restricted                    |
 | `workflow_file` | string | Yes      | —                     | Workflow file name, for example `push.yml`                                                         |
-| `job_name`      | string | Yes      | —                     | Expanded matrix job name; must contain literal values of `os` and `arch`; event name is normalized |
-| `os`            | string | Yes      | —                     | Operating system, for example `Linux` / `Windows` / `macOS`; must appear in `job_name`             |
-| `arch`          | string | Yes      | —                     | CPU architecture, for example `X64` / `ARM64`; must appear in `job_name`                           |
+| `job_name`      | string | Yes      | —                     | Expanded matrix job name; event name is normalized before comparison                               |
+| `os`            | string | No       | —                     | Optional check: when passed, `job_name` must contain this literal; otherwise matched by `job_name` |
+| `arch`          | string | No       | —                     | Optional check: when passed, `job_name` must contain this literal; otherwise matched by `job_name` |
 | `branch`        | string | No       | Auto-detected         | Branch name; defaults to the PR head branch or `github.ref` with the `refs/heads/` prefix removed  |
 
 ## Outputs
@@ -125,7 +125,7 @@ A single push to a PR branch triggers both `push` and `pull_request` runs. If th
 The recommended fix is workflow-level `concurrency` queuing:
 
 - Use the unified PR head commit as `group` so both events enter the same group.
-- Keep `cancel-in-progress: false` so the later run waits instead of cancelling the earlier one. Only then can the action find a success record and skip the duplicate build.
+- `queue: max` allows up to 100 queued runs; `cancel-in-progress: false` makes the later run wait for the earlier one, so the action can find a success record and skip the duplicate build.
 - Setting `true` cancels the earlier run, leaving no success record and breaking deduplication.
 
 Other options:
@@ -137,7 +137,7 @@ Other options:
 
 - The historical run must be successful **overall**; if any other job in that run failed, a successful target job will not match. This is intentionally conservative.
 - Only the latest attempt of each job name is examined; an earlier success is ignored if the latest attempt failed.
-- `job_name` must contain the literal values of `os` and `arch` (case-insensitive); otherwise the action fails immediately, preventing cross-matrix mismatches.
+- `job_name` is required and should be unique; `os` / `arch` are optional checks enforced only when supplied.
 - Branch detection may not match for tag pushes (`github.ref` looks like `refs/tags/xxx`); pass `branch` explicitly in that case.
 
 ## FAQ
@@ -148,7 +148,7 @@ Check whether `concurrency` is missing, whether `cancel-in-progress: true` was s
 
 ### Q: It says "job_name must contain both OS and architecture".
 
-The supplied `job_name` does not include the `os` / `arch` values. Put them in the job name, for example `build (ubuntu-latest, X64, push)`.
+You passed `os` / `arch` but `job_name` lacks the matching literal. Either put the values in the job name (for example `build (ubuntu-latest, X64, push)`), or omit `os` / `arch` (they are optional).
 
 ### Q: It reports an API query failure.
 

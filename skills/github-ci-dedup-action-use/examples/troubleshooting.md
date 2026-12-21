@@ -9,9 +9,9 @@
 3. `cancel-in-progress` 是否为 `false`；设为 `true` 会取消前一个 run，失去成功记录。
 4. 归一化后的 Job 名是否与 `job_name` 一致。Action 日志会打印仓库、工作流、分支、提交、事件、系统与任务，逐项核对。
 
-## 提示「job_name 必须同时包含系统和架构」
+## 提示「job_name 必须包含传入的系统和架构」
 
-`job_name` 里没有出现 `os` / `arch` 的值。例如传入 `os: Linux`、`arch: X64` 时，`job_name` 必须是 `构建 (Linux, X64, push)` 这类包含两个字面量的字符串（大小写不敏感）。这是为了防止不同矩阵项互相误判。
+只有传了 `os` / `arch` 才会触发该校验。要么把值写进 `job_name`（例如 `构建 (Linux, X64, push)`），要么直接省略这两个可选参数，Action 会按完整 `job_name` 匹配。
 
 ## API 查询失败
 

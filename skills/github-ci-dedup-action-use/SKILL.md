@@ -35,7 +35,7 @@ description: "帮助用户在 GitHub Actions 中直接配置 dtapps/ci-dedup-act
 ## 配置前确认
 
 - 确认目标工作流文件名（`workflow_file`，如 `push.yml`）和要判断的矩阵 Job 名（`job_name`）。
-- 确认 `job_name` 包含 `os` 与 `arch` 的字面量（大小写不敏感），否则 Action 直接失败。
+- `os` / `arch` 为可选校验：传入时才要求 `job_name` 含对应字面量；不传则直接用完整 `job_name` 匹配。
 - 确认是否同时由 `push` 与 `pull_request` 触发；若是，必须配置 workflow 级 `concurrency` 排队，否则竞态会导致两边都跑。
 - 确认 Token 具备 `actions: read` 权限（默认 `${{ github.token }}` 已具备，权限被收紧时需显式声明）。
 - 确认哪些步骤是需要跳过的耗时步骤；`checkout`、`setup-*` 等轻量步骤可以不加 `if`。
@@ -58,9 +58,9 @@ permissions:
 |-----------------|-----------------------|--------------------------------------------------------------------------------|
 | `token`         | `${{ github.token }}` | 具有 `actions: read` 权限的 GitHub Token                                       |
 | `workflow_file` | 必填                  | 工作流文件名，例如 `push.yml`                                                  |
-| `job_name`      | 必填                  | 展开后的矩阵 Job 名；必须包含 `os` 与 `arch` 的字面量，事件名会被归一化后比较  |
-| `os`            | 必填                  | 操作系统，例如 `Linux` / `Windows` / `macOS`，需出现在 `job_name` 中           |
-| `arch`          | 必填                  | CPU 架构，例如 `X64` / `ARM64`，需出现在 `job_name` 中                         |
+| `job_name`      | 必填                  | 展开后的矩阵 Job 名；事件名会被归一化后比较                                    |
+| `os`            | 可选                  | 操作系统；传入时校验 `job_name` 含该字面量，不传则跳过                         |
+| `arch`          | 可选                  | CPU 架构；传入时校验 `job_name` 含该字面量，不传则跳过                         |
 | `branch`        | 自动推断              | 分支名；默认取 PR 头分支或去掉 `refs/heads/` 前缀的 `github.ref`，通常无需传入 |
 
 Job 名可以是中文。事件名可以是末尾的 `(push)`，也可以是括号内的 `, push`（如 `构建 (Linux, X64, push)`）；Action 会移除事件名后再比对，因此 push 与 pull_request 下的同一矩阵 Job 可互相匹配。
@@ -90,11 +90,13 @@ Job 名可以是中文。事件名可以是末尾的 `(push)`，也可以是括�
 ```yaml
 concurrency:
   group: ci-${{ github.event.pull_request.head.sha || github.sha }}
+  queue: max
   cancel-in-progress: false
 ```
 
 - `group` 必须用 `github.event.pull_request.head.sha || github.sha`：PR 事件的 `github.sha` 是合并提交，两边取值不同；PR 头提交才是两种事件共享的值。
-- `cancel-in-progress` 必须为 `false`，让后者排队等待；若为 `true`，前者被取消，没有成功记录可查，去重失效。
+- `queue: max` 让同组最多 100 个 run 排队（默认 `single` 只留 1 个 pending、新 run 会取消旧的），保证每个触发的 run 都按 FIFO 走完去重。
+- `cancel-in-progress` 必须为 `false`，让后者排队等待；若为 `true`，前者被取消，没有成功记录可查，去重失效。`queue: max` 不能与 `cancel-in-progress: true` 同用。
 - 前一个 run 跑完后后者才开始，此时 Action 才能查到成功记录并跳过重复步骤。
 
 其它方案：
@@ -123,9 +125,9 @@ concurrency:
 
 检查是否缺少 `concurrency`、是否设成 `cancel-in-progress: true`，或归一化后的 Job 名是否与 `job_name` 一致。Action 日志会打印仓库、工作流、分支、提交、事件、系统与任务，逐项核对。
 
-### 提示 job_name 必须同时包含系统和架构
+### 提示 job_name 必须包含传入的系统和架构
 
-`job_name` 里没有出现 `os` / `arch` 的值。把它们写进 Job 名，例如 `构建 (ubuntu-latest, X64, push)`。
+你传了 `os` / `arch`，但 `job_name` 里没有对应字面量。要么把值写进 Job 名（例如 `构建 (ubuntu-latest, X64, push)`），要么不传这两个可选参数。
 
 ### API 查询失败
 

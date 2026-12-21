@@ -19,8 +19,6 @@ jobs:
         with:
           workflow_file: push.yml
           job_name: 构建 (Linux, X64, ${{ github.event_name }})
-          os: Linux
-          arch: X64
 
   build:
     name: 构建 (Linux, X64, ${{ github.event_name }})
@@ -37,7 +35,7 @@ jobs:
 要点：
 
 - `ci_dedup_check` Job 只调用 Action，不做 checkout、不编译，很快完成。
-- `job_name` 要与 `build` Job 的名称一致，且包含 `os` / `arch` 的值；事件名由 Action 自动归一化。
+- `job_name` 要与 `build` Job 的名称一致；事件名由 Action 自动归一化。`os` / `arch` 本例省略，直接按 `job_name` 匹配。
 - Job 级 `if` 可用上下文只有 `github`、`needs`、`vars`、`inputs`，**不含 `steps` 和 `matrix`**。
 
 ## 步骤级跳过
@@ -55,8 +53,6 @@ jobs:
         with:
           workflow_file: push.yml
           job_name: 构建 (Linux, X64, push)
-          os: Linux
-          arch: X64
 
       # 轻量步骤可以不加 if，命中 skip 时快速跑完，不影响结果
       - name: 检出代码
