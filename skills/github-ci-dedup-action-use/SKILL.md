@@ -65,6 +65,8 @@ permissions:
 
 Job 名可以是中文。事件名可以是末尾的 `(push)`，也可以是括号内的 `, push`（如 `构建 (Linux, X64, push)`）；Action 会移除事件名后再比对，因此 push 与 pull_request 下的同一矩阵 Job 可互相匹配。
 
+若 Action 用在可复用工作流（`workflow_call`）中，GitHub 会给 Jobs API 的 Job 名加上 `<调用方 job 名> / ` 前缀；`job_name` 仍填被调用工作流内的 Job 名，Action 会按归一化后的 ` / <job_name>` 后缀匹配，调用方工作流无需改动。
+
 ## 输出
 
 | 输出             | 说明                                                               |
@@ -78,7 +80,7 @@ Job 名可以是中文。事件名可以是末尾的 `(push)`，也可以是括�
 2. 分支取 `pull_request.head.ref` 或去掉 `refs/heads/` 前缀的 `github.ref`，保证 push 与 PR 对同一分支取值一致。
 3. 用 `workflow_id` + `head_sha` + `branch` 查询历史 run，不按事件过滤，push 与 PR 记录互相可见。
 4. 排除当前 run，只保留 `completed` 且 `success` 的历史 run。
-5. 逐个拉取该 run 的 Job（每个 Job 名取最新一次尝试），移除 Job 名中的事件名后与 `job_name` 比较，且要求该 Job 本身成功。
+5. 逐个拉取该 run 的 Job（每个 Job 名取最新一次尝试），移除 Job 名中的事件名后与 `job_name` 比较（精确相等，或可复用工作流下归一化后以 ` / <job_name>` 结尾），且要求该 Job 本身成功。
 6. 命中输出 `skip=true` 和 `matched_run_id`；未命中或 API 异常输出 `skip=false`（安全降级，绝不误跳过）。
 
 ## 竞态与 concurrency（必做）

@@ -9,6 +9,7 @@
 - 按提交、分支、工作流文件和展开后的矩阵 Job 名精确匹配历史记录。
 - 跨事件去重：`push` 与 `pull_request` 共享同一个去重键，互为可见。
 - Job 名归一化：自动忽略 Job 名中的事件名（末尾的 `(push)` 或括号内的 `, push`）。
+- 兼容可复用工作流：`workflow_call` 下 GitHub 会给 Job 名加 `<调用方 job 名> / ` 前缀，`job_name` 仍填被调用 Job 名即可命中。
 - 二次校验：不仅要求历史 run 整体成功，还要求对应的矩阵 Job 本身成功。
 - 安全降级：API 查询失败时输出 `skip=false`，CI 照常继续，绝不误跳过。
 - 可追溯：输出 `matched_run_id`，可直接定位命中的历史运行。
@@ -113,7 +114,7 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 2. 分支默认取 `pull_request.head.ref` 或去掉 `refs/heads/` 前缀的 `github.ref`，保证 push 与 PR 对同一分支取值一致。
 3. 用 `workflow_id` + `head_sha` + `branch` 查询历史 run，**不按事件过滤**，所以 push 与 PR 的记录互相可见。
 4. 跳过当前 run，只保留 `completed` 且 `success` 的历史 run。
-5. 逐个拉取该 run 的 Job（取每个 Job 名的最新一次尝试），移除 Job 名中的事件名后与传入的 `job_name` 比较，且要求该 Job 本身成功。
+5. 逐个拉取该 run 的 Job（取每个 Job 名的最新一次尝试），移除 Job 名中的事件名后与传入的 `job_name` 比较（精确相等，或可复用工作流下归一化后以 ` / <job_name>` 结尾），且要求该 Job 本身成功。
 6. 命中则输出 `skip=true` 和 `matched_run_id`；未命中或 API 异常则输出 `skip=false`。
 
 ## 竞态处理

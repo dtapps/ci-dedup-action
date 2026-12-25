@@ -25,6 +25,7 @@ Token 缺少 `actions: read` 权限，或网络异常。Action 会输出 warning
 - 该 run **整体结论**必须成功；若同批其它 Job 失败，目标 Job 即使成功也不会命中（刻意保守）。
 - 只取每个 Job 名的最新一次尝试；最新一次失败而更早一次成功时不会命中。
 - `workflow_file`、`branch`、`head_sha` 三项必须与历史 run 一致；PR 场景的 `head_sha` 统一为 PR 头提交，不是临时合并提交。
+- 可复用工作流（`workflow_call`）中 Jobs API 的 Job 名带 `<调用方 job 名> / ` 前缀；`job_name` 填被调用 Job 名即可，Action 已兼容该前缀，不要手动拼调用方前缀。
 
 ## tag push 场景未命中
 

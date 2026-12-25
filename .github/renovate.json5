@@ -33,7 +33,18 @@
   // dependencies 与 dependabot.yml 同名（同一套标签）；renovate 用来区分来源，
   // 两个机器人同时生效时按这个标签能单独筛出 Renovate 开的 PR。
   labels: ["dependencies", "renovate"],
-  enabledManagers: ["github-actions"],
+  enabledManagers: ["github-actions", "custom.regex"],
+  // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（codecov CLI / coveralls coverage-reporter）。
+  customManagers: [
+    {
+      customType: "regex",
+      managerFilePatterns: ["/^\\.github\\/workflows\\/.+\\.ya?ml$/"],
+      matchStrings: [
+        // RE2 不支持前后断言；^ / $ 只匹配整个文件首尾，不要用行首锚点
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: packageName=(?<packageName>\\S+))?(?: versioning=(?<versioning>\\S+))?\\s+[\\w-]*version:\\s*['\"]?(?<currentValue>[^'\"\\s]+)['\"]?",
+      ],
+    },
+  ],
   // 依赖更新 PR 一律人工确认后合并。
   automerge: false,
   packageRules: [
@@ -48,6 +59,19 @@
       matchManagers: ["github-actions"],
       matchUpdateTypes: ["minor", "patch", "digest"],
       groupName: "GitHub Actions（非 major）",
+    },
+    // ---------- 自定义 Action 工具版本（custom.regex） ----------
+    // 跟进 workflow 中 # renovate: 注释标注的 with: 版本输入（codecov CLI / coveralls coverage-reporter）。
+    {
+      matchManagers: ["custom.regex"],
+      addLabels: ["github-actions"],
+      // 与 dependabot.yml github-actions 的 cooldown.default-days: 0 对齐。
+      minimumReleaseAge: "0 days",
+    },
+    {
+      matchManagers: ["custom.regex"],
+      matchUpdateTypes: ["minor", "patch"],
+      groupName: "自定义 Action 工具版本（非 major）",
     },
   ],
 }

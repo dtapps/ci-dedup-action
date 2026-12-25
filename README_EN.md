@@ -9,6 +9,7 @@ Skip CI jobs that have already succeeded for the same commit and matrix configur
 - Matches historical runs by commit, branch, workflow file, and expanded matrix job name.
 - Cross-event deduplication: `push` and `pull_request` share one dedup key and can see each other's records.
 - Job name normalization: the event name in a job name (a trailing `(push)` or `, push` inside parentheses) is ignored automatically.
+- Reusable workflow support: under `workflow_call`, GitHub prefixes job names with `<caller job name> / `; pass the callee job name as `job_name` and it will still match.
 - Double validation: the historical run must be successful overall **and** the matching matrix job must have succeeded.
 - Safe fallback: when an API query fails, `skip=false` is emitted so CI continues; no job is ever skipped by mistake.
 - Traceable: emits `matched_run_id` so you can locate the historical run that matched.
@@ -115,7 +116,7 @@ Job-level `if` has no `matrix` context, and `needs.<ci_dedup_check>.outputs` can
 2. The branch defaults to `pull_request.head.ref` or `github.ref` with the `refs/heads/` prefix removed, so push and PR events agree on the same branch.
 3. Historical runs are queried by `workflow_id` + `head_sha` + `branch`, **without** an event filter, so push and PR records are mutually visible.
 4. The current run is excluded; only `completed` runs with a `success` conclusion are considered.
-5. For each candidate run, jobs are fetched (latest attempt per name). The event name is removed from the job name before comparing with `job_name`, and the job itself must have succeeded.
+5. For each candidate run, jobs are fetched (latest attempt per name). The event name is removed from the job name before comparing with `job_name` (exact match, or a normalized ` / <job_name>` suffix for reusable workflows), and the job itself must have succeeded.
 6. On a match, `skip=true` and `matched_run_id` are emitted. Otherwise, or if an API call fails, `skip=false` is emitted.
 
 ## Handling the Race
