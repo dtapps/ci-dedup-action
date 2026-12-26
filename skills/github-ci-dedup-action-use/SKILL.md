@@ -54,14 +54,15 @@ permissions:
 
 ## 参数
 
-| 参数            | 默认值                | 说明                                                                           |
-|-----------------|-----------------------|--------------------------------------------------------------------------------|
-| `token`         | `${{ github.token }}` | 具有 `actions: read` 权限的 GitHub Token                                       |
-| `workflow_file` | 必填                  | 工作流文件名，例如 `push.yml`                                                  |
-| `job_name`      | 必填                  | 展开后的矩阵 Job 名；事件名会被归一化后比较                                    |
-| `os`            | 可选                  | 操作系统；传入时校验 `job_name` 含该字面量，不传则跳过                         |
-| `arch`          | 可选                  | CPU 架构；传入时校验 `job_name` 含该字面量，不传则跳过                         |
-| `branch`        | 自动推断              | 分支名；默认取 PR 头分支或去掉 `refs/heads/` 前缀的 `github.ref`，通常无需传入 |
+| 参数              | 默认值                | 说明                                                                                                     |
+|-------------------|-----------------------|----------------------------------------------------------------------------------------------------------|
+| `token`           | `${{ github.token }}` | 具有 `actions: read` 权限的 GitHub Token                                                                 |
+| `workflow_file`   | 必填                  | 工作流文件名，例如 `push.yml`                                                                            |
+| `job_name`        | 必填                  | 展开后的矩阵 Job 名；事件名会被归一化后比较                                                              |
+| `os`              | 可选                  | 操作系统；传入时校验 `job_name` 含该字面量，不传则跳过                                                   |
+| `arch`            | 可选                  | CPU 架构；传入时校验 `job_name` 含该字面量，不传则跳过                                                   |
+| `branch`          | 自动推断              | 分支名；默认取 PR 头分支或去掉 `refs/heads/` 前缀的 `github.ref`，通常无需传入                           |
+| `skip_on_failure` | `'false'`             | 为 `'true'` 时历史 `failure` 的 Job 也视为已执行过而跳过；`cancelled` / `timed_out` / `skipped` 仍不命中 |
 
 Job 名可以是中文。事件名可以是末尾的 `(push)`，也可以是括号内的 `, push`（如 `构建 (Linux, X64, push)`）；Action 会移除事件名后再比对，因此 push 与 pull_request 下的同一矩阵 Job 可互相匹配。
 
@@ -69,18 +70,18 @@ Job 名可以是中文。事件名可以是末尾的 `(push)`，也可以是括�
 
 ## 输出
 
-| 输出             | 说明                                                               |
-|------------------|--------------------------------------------------------------------|
-| `skip`           | `"true"` 表示同提交同 Job 已成功过、应跳过；`"false"` 表示继续执行 |
-| `matched_run_id` | 命中的历史成功 run ID；未命中时为空字符串                          |
+| 输出             | 说明                                                                                                              |
+|------------------|-------------------------------------------------------------------------------------------------------------------|
+| `skip`           | `"true"` 表示同提交同 Job 已执行过（默认仅成功；开启 `skip_on_failure` 时含失败）、应跳过；`"false"` 表示继续执行 |
+| `matched_run_id` | 命中的历史成功 run ID；未命中时为空字符串                                                                         |
 
 ## 去重判定
 
 1. 去重键统一为 `pull_request.head.sha || context.sha`。PR 事件的 `github.sha` 是临时合并提交，Runs API 的 `head_sha` 却是 PR 头提交，必须统一才能跨事件匹配。
 2. 分支取 `pull_request.head.ref` 或去掉 `refs/heads/` 前缀的 `github.ref`，保证 push 与 PR 对同一分支取值一致。
 3. 用 `workflow_id` + `head_sha` + `branch` 查询历史 run，不按事件过滤，push 与 PR 记录互相可见。
-4. 排除当前 run，只保留 `completed` 且 `success` 的历史 run。
-5. 逐个拉取该 run 的 Job（每个 Job 名取最新一次尝试），移除 Job 名中的事件名后与 `job_name` 比较（精确相等，或可复用工作流下归一化后以 ` / <job_name>` 结尾），且要求该 Job 本身成功。
+4. 排除当前 run，只保留 `completed` 的历史 run，结论默认为 `success`；`skip_on_failure: true` 时放宽到 `success` 或 `failure`。
+5. 逐个拉取该 run 的 Job（每个 Job 名取最新一次尝试），移除 Job 名中的事件名后与 `job_name` 比较（精确相等，或可复用工作流下归一化后以 ` / <job_name>` 结尾），且要求该 Job 的结论在上述允许范围内。
 6. 命中输出 `skip=true` 和 `matched_run_id`；未命中或 API 异常输出 `skip=false`（安全降级，绝不误跳过）。
 
 ## 竞态与 concurrency（必做）
@@ -137,7 +138,7 @@ Token 缺少 `actions: read` 权限。Action 会输出 warning 并令 CI 继续�
 
 ### 历史 run 成功但仍未跳过
 
-该 run 整体结论必须成功；若其中其它 Job 失败，目标 Job 即使成功也不会命中。另外只取每个 Job 名的最新一次尝试，最新失败而早期成功时不会命中。
+该 run 整体结论必须成功；若其中其它 Job 失败，目标 Job 即使成功也不会命中。另外只取每个 Job 名的最新一次尝试，最新失败而早期成功时不会命中。若希望失败也跳过，传 `skip_on_failure: true`（仅认 `failure`，不认 `cancelled` / `timed_out` / `skipped`）。
 
 ## 安全降级
 

@@ -11,6 +11,7 @@ Skip CI jobs that have already succeeded for the same commit and matrix configur
 - Job name normalization: the event name in a job name (a trailing `(push)` or `, push` inside parentheses) is ignored automatically.
 - Reusable workflow support: under `workflow_call`, GitHub prefixes job names with `<caller job name> / `; pass the callee job name as `job_name` and it will still match.
 - Double validation: the historical run must be successful overall **and** the matching matrix job must have succeeded.
+- Optional skip-on-failure: set `skip_on_failure: true` to also treat historical `failure` jobs as already executed; by default only `success` matches.
 - Safe fallback: when an API query fails, `skip=false` is emitted so CI continues; no job is ever skipped by mistake.
 - Traceable: emits `matched_run_id` so you can locate the historical run that matched.
 
@@ -94,14 +95,15 @@ Job-level `if` has no `matrix` context, and `needs.<ci_dedup_check>.outputs` can
 
 ## Parameters
 
-| Parameter       | Type   | Required | Default               | Description                                                                                        |
-|-----------------|--------|----------|-----------------------|----------------------------------------------------------------------------------------------------|
-| `token`         | string | No       | `${{ github.token }}` | Token with `actions: read` permission; pass a PAT if permissions are restricted                    |
-| `workflow_file` | string | Yes      | —                     | Workflow file name, for example `push.yml`                                                         |
-| `job_name`      | string | Yes      | —                     | Expanded matrix job name; event name is normalized before comparison                               |
-| `os`            | string | No       | —                     | Optional check: when passed, `job_name` must contain this literal; otherwise matched by `job_name` |
-| `arch`          | string | No       | —                     | Optional check: when passed, `job_name` must contain this literal; otherwise matched by `job_name` |
-| `branch`        | string | No       | Auto-detected         | Branch name; defaults to the PR head branch or `github.ref` with the `refs/heads/` prefix removed  |
+| Parameter         | Type   | Required | Default               | Description                                                                                                                 |
+|-------------------|--------|----------|-----------------------|-----------------------------------------------------------------------------------------------------------------------------|
+| `token`           | string | No       | `${{ github.token }}` | Token with `actions: read` permission; pass a PAT if permissions are restricted                                             |
+| `workflow_file`   | string | Yes      | —                     | Workflow file name, for example `push.yml`                                                                                  |
+| `job_name`        | string | Yes      | —                     | Expanded matrix job name; event name is normalized before comparison                                                        |
+| `os`              | string | No       | —                     | Optional check: when passed, `job_name` must contain this literal; otherwise matched by `job_name`                          |
+| `arch`            | string | No       | —                     | Optional check: when passed, `job_name` must contain this literal; otherwise matched by `job_name`                          |
+| `branch`          | string | No       | Auto-detected         | Branch name; defaults to the PR head branch or `github.ref` with the `refs/heads/` prefix removed                           |
+| `skip_on_failure` | string | No       | `'false'`             | When `'true'`, historical `failure` jobs also count as already executed; `cancelled` / `timed_out` / `skipped` still do not |
 
 ## Outputs
 
@@ -115,8 +117,8 @@ Job-level `if` has no `matrix` context, and `needs.<ci_dedup_check>.outputs` can
 1. The dedup key is normalized to `pull_request.head.sha || context.sha`: on PR events `github.sha` is a temporary merge commit, while the Runs API records the PR head commit as `head_sha`. They must be unified for cross-event matching.
 2. The branch defaults to `pull_request.head.ref` or `github.ref` with the `refs/heads/` prefix removed, so push and PR events agree on the same branch.
 3. Historical runs are queried by `workflow_id` + `head_sha` + `branch`, **without** an event filter, so push and PR records are mutually visible.
-4. The current run is excluded; only `completed` runs with a `success` conclusion are considered.
-5. For each candidate run, jobs are fetched (latest attempt per name). The event name is removed from the job name before comparing with `job_name` (exact match, or a normalized ` / <job_name>` suffix for reusable workflows), and the job itself must have succeeded.
+4. The current run is excluded; only `completed` runs are considered, with a `success` conclusion by default (relaxed to `success` or `failure` when `skip_on_failure: true`).
+5. For each candidate run, jobs are fetched (latest attempt per name). The event name is removed from the job name before comparing with `job_name` (exact match, or a normalized ` / <job_name>` suffix for reusable workflows), and the job's conclusion must be in the allowed set.
 6. On a match, `skip=true` and `matched_run_id` are emitted. Otherwise, or if an API call fails, `skip=false` is emitted.
 
 ## Handling the Race
@@ -136,7 +138,7 @@ Other options:
 
 ## Limitations
 
-- The historical run must be successful **overall**; if any other job in that run failed, a successful target job will not match. This is intentionally conservative.
+- By default the historical run must be successful **overall**; if any other job in that run failed, a successful target job will not match. This is intentionally conservative; `skip_on_failure: true` relaxes it to `success` / `failure`, while `cancelled` / `timed_out` / `skipped` still do not match.
 - Only the latest attempt of each job name is examined; an earlier success is ignored if the latest attempt failed.
 - `job_name` is required and should be unique; `os` / `arch` are optional checks enforced only when supplied.
 - Branch detection may not match for tag pushes (`github.ref` looks like `refs/tags/xxx`); pass `branch` explicitly in that case.

@@ -11,6 +11,7 @@
 - Job 名归一化：自动忽略 Job 名中的事件名（末尾的 `(push)` 或括号内的 `, push`）。
 - 兼容可复用工作流：`workflow_call` 下 GitHub 会给 Job 名加 `<调用方 job 名> / ` 前缀，`job_name` 仍填被调用 Job 名即可命中。
 - 二次校验：不仅要求历史 run 整体成功，还要求对应的矩阵 Job 本身成功。
+- 可选失败也跳过：传 `skip_on_failure: true` 后，历史 `failure` 的 Job 也视为已执行过；默认仍只认 `success`。
 - 安全降级：API 查询失败时输出 `skip=false`，CI 照常继续，绝不误跳过。
 - 可追溯：输出 `matched_run_id`，可直接定位命中的历史运行。
 
@@ -92,14 +93,15 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 
 ## 参数说明
 
-| 参数            | 类型   | 必填 | 默认值                | 说明                                                                     |
-|-----------------|--------|------|-----------------------|--------------------------------------------------------------------------|
-| `token`         | string | 否   | `${{ github.token }}` | 具有 `actions: read` 权限的 Token；权限被收紧时可传入 PAT                |
-| `workflow_file` | string | 是   | —                     | 工作流文件名，例如 `push.yml`                                            |
-| `job_name`      | string | 是   | —                     | 展开后的矩阵 Job 名；事件名会被归一化后比较                              |
-| `os`            | string | 否   | —                     | 可选校验：传入时要求 `job_name` 含该字面量，不传则直接用 `job_name` 匹配 |
-| `arch`          | string | 否   | —                     | 可选校验：传入时要求 `job_name` 含该字面量，不传则直接用 `job_name` 匹配 |
-| `branch`        | string | 否   | 自动推断              | 分支名；默认取 PR 头分支或当前 `github.ref`，通常无需传入                |
+| 参数              | 类型   | 必填 | 默认值                | 说明                                                                                                     |
+|-------------------|--------|------|-----------------------|----------------------------------------------------------------------------------------------------------|
+| `token`           | string | 否   | `${{ github.token }}` | 具有 `actions: read` 权限的 Token；权限被收紧时可传入 PAT                                                |
+| `workflow_file`   | string | 是   | —                     | 工作流文件名，例如 `push.yml`                                                                            |
+| `job_name`        | string | 是   | —                     | 展开后的矩阵 Job 名；事件名会被归一化后比较                                                              |
+| `os`              | string | 否   | —                     | 可选校验：传入时要求 `job_name` 含该字面量，不传则直接用 `job_name` 匹配                                 |
+| `arch`            | string | 否   | —                     | 可选校验：传入时要求 `job_name` 含该字面量，不传则直接用 `job_name` 匹配                                 |
+| `branch`          | string | 否   | 自动推断              | 分支名；默认取 PR 头分支或当前 `github.ref`，通常无需传入                                                |
+| `skip_on_failure` | string | 否   | `'false'`             | 为 `'true'` 时历史 `failure` 的 Job 也视为已执行过而跳过；`cancelled` / `timed_out` / `skipped` 仍不命中 |
 
 ## 输出
 
@@ -113,8 +115,8 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 1. 去重键统一为 `pull_request.head.sha || context.sha`：PR 事件下 `github.sha` 是临时合并提交，Runs API 记录的 `head_sha` 却是 PR 头提交，两者必须统一才能跨事件匹配。
 2. 分支默认取 `pull_request.head.ref` 或去掉 `refs/heads/` 前缀的 `github.ref`，保证 push 与 PR 对同一分支取值一致。
 3. 用 `workflow_id` + `head_sha` + `branch` 查询历史 run，**不按事件过滤**，所以 push 与 PR 的记录互相可见。
-4. 跳过当前 run，只保留 `completed` 且 `success` 的历史 run。
-5. 逐个拉取该 run 的 Job（取每个 Job 名的最新一次尝试），移除 Job 名中的事件名后与传入的 `job_name` 比较（精确相等，或可复用工作流下归一化后以 ` / <job_name>` 结尾），且要求该 Job 本身成功。
+4. 跳过当前 run，只保留 `completed` 的历史 run，结论默认为 `success`；`skip_on_failure: true` 时放宽到 `success` 或 `failure`。
+5. 逐个拉取该 run 的 Job（取每个 Job 名的最新一次尝试），移除 Job 名中的事件名后与传入的 `job_name` 比较（精确相等，或可复用工作流下归一化后以 ` / <job_name>` 结尾），且要求该 Job 的结论在上述允许范围内。
 6. 命中则输出 `skip=true` 和 `matched_run_id`；未命中或 API 异常则输出 `skip=false`。
 
 ## 竞态处理
@@ -134,7 +136,7 @@ Job 级 `if` 拿不到 `matrix` 上下文，`needs.<ci_dedup_check>.outputs` 也
 
 ## 限制
 
-- 要求历史 run **整体**成功；若同一次运行里其它 Job 失败，即使目标 Job 已成功也不会命中。这是刻意保守的策略。
+- 默认要求历史 run **整体**成功；若同一次运行里其它 Job 失败，即使目标 Job 已成功也不会命中。这是刻意保守的策略；`skip_on_failure: true` 可放宽到 `success` / `failure`，但 `cancelled` / `timed_out` / `skipped` 仍不命中。
 - Job 只取每个名称的最新一次尝试；若最新一次失败而更早一次成功，不会命中。
 - `job_name` 是必填且应唯一；`os` / `arch` 为可选校验，仅在传入时才要求 `job_name` 含对应字面量。
 - tag push 场景下分支推断可能不匹配（`github.ref` 形如 `refs/tags/xxx`），建议显式传入 `branch`。

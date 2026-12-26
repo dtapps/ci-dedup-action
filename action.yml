@@ -31,6 +31,11 @@ inputs:
     description: 分支名。默认为当前头分支。
     required: false
 
+  skip_on_failure:
+    description: 是否把历史失败（failure）的 Job 也视为已执行过而跳过；默认 false。
+    required: false
+    default: 'false'
+
 outputs:
   skip:
     description: 是否应跳过该 CI 任务。
@@ -52,6 +57,7 @@ runs:
         TARGET_OS: ${{ inputs.os }}
         TARGET_ARCH: ${{ inputs.arch }}
         TARGET_BRANCH: ${{ inputs.branch }}
+        SKIP_ON_FAILURE: ${{ inputs.skip_on_failure }}
         ACTION_PATH: ${{ github.action_path }}
       with:
         github-token: ${{ inputs.token }}

@@ -5,6 +5,13 @@ module.exports = async ({ github, context, core }) => {
   const jobName = process.env.JOB_NAME;
   const os = process.env.TARGET_OS;
   const arch = process.env.TARGET_ARCH;
+  const skipOnFailure = process.env.SKIP_ON_FAILURE?.toLowerCase() === 'true';
+
+  // 默认只认 success；开启 skip_on_failure 后，历史 failure 也视为已执行过。
+  // cancelled / timed_out / skipped 等结论仍不匹配。
+  const allowedConclusions = new Set(
+    skipOnFailure ? ['success', 'failure'] : ['success']
+  );
 
   const branch =
     process.env.TARGET_BRANCH ||
@@ -57,6 +64,7 @@ module.exports = async ({ github, context, core }) => {
   core.info(`事件：${context.eventName}`);
   core.info(`系统：${os || '(未传)'}`);
   core.info(`架构：${arch || '(未传)'}`);
+  core.info(`失败也跳过：${skipOnFailure ? '是' : '否'}`);
   core.info(`任务：${jobName}`);
 
   try {
@@ -80,7 +88,7 @@ module.exports = async ({ github, context, core }) => {
 
       if (
         run.status !== 'completed' ||
-        run.conclusion !== 'success' ||
+        !allowedConclusions.has(run.conclusion) ||
         run.head_sha !== headSha ||
         run.head_branch !== branch
       ) {
@@ -102,26 +110,32 @@ module.exports = async ({ github, context, core }) => {
       // 可复用工作流（workflow_call）中 GitHub 会给 Job 名加上
       // "<调用方 job 名> / " 前缀，而调用方拿不到该前缀，因此除精确相等外
       // 还允许归一化后以 " / <job_name>" 结尾，避免任意子串误命中。
-      const matched = jobs.some(job => {
+      const matchedJob = jobs.find(job => {
         const name = normalizeJobName(job.name);
         return (
           (name === normalizedName ||
             name.endsWith(` / ${normalizedName}`)) &&
           job.status === 'completed' &&
-          job.conclusion === 'success'
+          allowedConclusions.has(job.conclusion)
         );
       });
 
-      if (matched) {
+      if (matchedJob) {
         core.notice(
-          `该任务已成功执行过。之前的工作流运行：${run.id}`
+          matchedJob.conclusion === 'success'
+            ? `该任务已成功执行过。之前的工作流运行：${run.id}`
+            : `该任务此前执行失败，按 skip_on_failure 跳过。之前的工作流运行：${run.id}`
         );
         skip(true, run.id);
         return;
       }
     }
 
-    core.notice('未找到之前运行成功的匹配任务。');
+    core.notice(
+      skipOnFailure
+        ? '未找到之前执行成功或失败的匹配任务。'
+        : '未找到之前运行成功的匹配任务。'
+    );
     skip(false);
   } catch (error) {
     // API 查询失败时不跳过，避免误跳过 CI。
